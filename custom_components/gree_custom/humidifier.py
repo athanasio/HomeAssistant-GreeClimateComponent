@@ -78,7 +78,6 @@ class GreeDehumidifier(GreeEntity, HumidifierEntity, RestoreEntity):  # pyright:
     _attr_max_humidity = MAX_HUM_DEHUMIDIFIER_P
     _attr_target_humidity_step = HUM_STEP_P
     _attr_supported_features = HumidifierEntityFeature.MODES
-    _attr_available_modes = [mode.name for mode in DehumidifierMode]
 
     def __init__(
         self,
@@ -124,6 +123,12 @@ class GreeDehumidifier(GreeEntity, HumidifierEntity, RestoreEntity):  # pyright:
 
     @property
     @override
+    def available_modes(self) -> list[str]:
+        """Return the modes this unit has."""
+        return [mode.name for mode in self.device.dehumidifier_modes]
+
+    @property
+    @override
     def target_humidity(self) -> float | None:
         """Return the target humidity."""
         return self.device.target_humidity
@@ -152,7 +157,7 @@ class GreeDehumidifier(GreeEntity, HumidifierEntity, RestoreEntity):  # pyright:
             self.device.set_power_mode(last_state.state == STATE_ON)
 
             last_mode = last_state.attributes.get(ATTR_MODE)
-            if isinstance(last_mode, str) and last_mode in DehumidifierMode.__members__:
+            if isinstance(last_mode, str) and last_mode in self.available_modes:
                 self.device.set_dehumidifier_mode(DehumidifierMode[last_mode])
 
             last_humidity = last_state.attributes.get(ATTR_HUMIDITY)

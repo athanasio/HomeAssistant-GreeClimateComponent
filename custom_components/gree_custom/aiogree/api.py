@@ -114,6 +114,9 @@ class GreeProp(StrEnum):
     # PM2.5 level of a dehumidifier with an air quality sensor, see Pm25Level.
     # 0 means no reading. Only asked on a dehumidifier, like DwatFul.
     SENSOR_PM25_LEVEL = "PM2P5"
+    # 1 while a dehumidifier asks for a clean filter, a write of 0 clears it. Only
+    # asked on a dehumidifier, like DwatFul.
+    FILTER_NEEDS_CLEANING = "Dfltr"
 
     # If set to 0 the unit will beep on every command
     BEEPER = "Buzzer_ON_OFF"
@@ -135,6 +138,7 @@ POLLED_PROPS: tuple[GreeProp, ...] = tuple(
         GreeProp.BEEPER_NEW,
         GreeProp.SENSOR_WATER_TANK_FULL,
         GreeProp.SENSOR_PM25_LEVEL,
+        GreeProp.FILTER_NEEDS_CLEANING,
     )
 )
 
@@ -192,7 +196,6 @@ class OtherProps(StrEnum):
     UNKN_CurTmMin = "CurTmMin"
     UNKN_Dazzling = "Dazzling"
     UNKN_Defrost = "Defrost"
-    UNKN_Dfltr = "Dfltr"
     UNKN_DFPoint = "DFPoint"
     UNKN_DIYGra1PoiAmo = "DIYGra1PoiAmo"
     UNKN_DnPLLRSwing = "DnPLLRSwing"
@@ -521,6 +524,14 @@ class DehumidifierMode(IntEnum):
     dehumidify = 2
     dry = 5
     purify = 9
+
+
+# Some dehumidifiers have no Dry mode and use other Dmod values. They report 0 in
+# Dehumidify and 9 in Purify, but Purify is written as 8: they ignore 2, 5 and 9.
+DEHUMIDIFIER_ZERO_MODE_VALUES: dict[DehumidifierMode, int] = {
+    DehumidifierMode.dehumidify: 0,
+    DehumidifierMode.purify: 8,
+}
 
 
 @unique

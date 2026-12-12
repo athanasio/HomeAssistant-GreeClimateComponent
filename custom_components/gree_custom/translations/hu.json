@@ -307,6 +307,14 @@
             },
             "water_tank_full": {
                 "name": "Víztartály tele"
+            },
+            "filter_needs_cleaning": {
+                "name": "A szűrő tisztítást igényel"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Szűrő visszaállítása"
             }
         },
         "climate": {

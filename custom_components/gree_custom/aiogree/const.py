@@ -47,5 +47,9 @@ MAX_HUM_DEHUMIDIFIER_P = 80
 
 HUM_STEP_P = 5
 
+# Seconds between a mode change of a dehumidifier and the read that confirms it.
+# A unit reported the old mode for half a second after the command.
+DEHUMIDIFIER_MODE_DELAY = 1.0
+
 DEFAULT_DEVICE_USERID = 0
 DEFAULT_DEVICE_PORT = 7000

@@ -67,6 +67,14 @@
     "binary_sensor": {
       "water_tank_full": {
         "default": "mdi:cup-water"
+      },
+      "filter_needs_cleaning": {
+        "default": "mdi:air-filter"
+      }
+    },
+    "button": {
+      "reset_filter": {
+        "default": "mdi:air-filter"
       }
     },
     "number": {

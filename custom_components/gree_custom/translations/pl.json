@@ -307,6 +307,14 @@
             },
             "water_tank_full": {
                 "name": "Zbiornik wody pełny"
+            },
+            "filter_needs_cleaning": {
+                "name": "Filtr wymaga czyszczenia"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Zeruj filtr"
             }
         },
         "climate": {

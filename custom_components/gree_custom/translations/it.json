@@ -307,6 +307,14 @@
             },
             "water_tank_full": {
                 "name": "Serbatoio acqua pieno"
+            },
+            "filter_needs_cleaning": {
+                "name": "Filtro da pulire"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Azzera filtro"
             }
         },
         "climate": {

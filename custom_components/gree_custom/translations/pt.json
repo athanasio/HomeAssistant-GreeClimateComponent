@@ -185,6 +185,14 @@
             },
             "water_tank_full": {
                 "name": "Depósito de água cheio"
+            },
+            "filter_needs_cleaning": {
+                "name": "Filtro precisa de limpeza"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Reiniciar filtro"
             }
         },
         "climate": {

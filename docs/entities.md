@@ -71,9 +71,11 @@ A unit is a dehumidifier when you pick **Dehumidifier** as its **Device Type** i
 
 | Entity | What it does |
 |---|---|
-| Dehumidifier | On and off, the target humidity from 30 to 80 % in steps of 5, and the mode: Dehumidify, Dry or Purify. The current humidity comes from the unit. The action shows Drying in Dehumidify and Dry. In Purify the unit does not remove water, so there is no action and the card shows On. |
+| Dehumidifier | On and off, the target humidity from 30 to 80 % in steps of 5, and the mode: Dehumidify, Dry or Purify. Some units have no Dry mode. Dry is then not in the list once the unit has been in Dehumidify. The current humidity comes from the unit. The action shows Drying in Dehumidify and Dry. In Purify the unit does not remove water, so there is no action and the card shows On. |
 | Fan Speed | A select with Auto, Low, Medium and High. |
 | Water Tank Full | A binary sensor that is on when the tank is full. |
+| Filter Needs Cleaning | A binary sensor that is on while the unit asks you to clean the filter. Created when the unit answers the column. |
+| Reset Filter | A button that clears the filter reminder. Press it after you clean the filter. |
 | PM2.5 | The air quality level as the Gree app shows it: Excellent, Good or Bad. It is a level, not a value in µg/m³. Created when the unit answers the column. It is unknown when the unit sends no reading. |
 
 The Indoor Humidity and Indoor Temperature sensors and the switches, such as Display Light and Health, work as on an AC unit.

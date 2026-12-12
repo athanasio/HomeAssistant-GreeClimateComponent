@@ -12,8 +12,9 @@ is bound.
 # A test takes a fixture as an argument with the same name. That is the
 # pytest pattern, not shadowing.
 
+import asyncio
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, override
 
 from aiogree import device_api_client, transport_mqtt
 from aiogree.api import (
@@ -2313,7 +2314,12 @@ async def test_a_dehumidifier_that_ignores_pm25_still_polls() -> None:
 
 
 @pytest.mark.parametrize(
-    "prop", [GreeProp.SENSOR_WATER_TANK_FULL, GreeProp.SENSOR_PM25_LEVEL]
+    "prop",
+    [
+        GreeProp.SENSOR_WATER_TANK_FULL,
+        GreeProp.SENSOR_PM25_LEVEL,
+        GreeProp.FILTER_NEEDS_CLEANING,
+    ],
 )
 def test_a_dehumidifier_column_is_asked_only_once_in_a_full_sweep(
     prop: GreeProp,
@@ -2494,3 +2500,206 @@ async def test_a_dehumidifier_keeps_its_columns_without_features(
 def test_the_water_tank_is_not_a_write_only_prop() -> None:
     """DwatFul is left out of the poll, but a unit must answer it to have it."""
     assert GreeProp.SENSOR_WATER_TANK_FULL not in WRITE_ONLY_PROPS
+
+
+@pytest.fixture
+async def zero_mode_dehumidifier() -> AsyncIterator[FakeGreeDevice]:
+    """Start a fake dehumidifier that reports Dmod 0 in Dehumidify.
+
+    Seen on a Lexent Mevagissey 16L with U-QCOM4004CV3.76.
+    """
+    fake = FakeGreeDevice()
+    fake.values.update(DEHUMIDIFIER_VALUES)
+    fake.values[GreeProp.FEATURE_HUMIDITY_CONTROL.value] = 0
+    fake.values[GreeProp.FILTER_NEEDS_CLEANING.value] = 1
+    await fake.start()
+    try:
+        yield fake
+    finally:
+        fake.close()
+
+
+async def test_a_unit_that_reports_mode_0_is_not_detected(
+    zero_mode_dehumidifier: FakeGreeDevice,
+) -> None:
+    """Dmod 0 is target dry on an AC, and an AC can answer DwatFul and Dfltr."""
+    device, transport = await bind(zero_mode_dehumidifier)
+
+    try:
+        asked = {
+            col for pack in zero_mode_dehumidifier.packs for col in pack.get("cols", [])
+        }
+        assert device.device_type is DeviceType.AC_UNIT
+        assert GreeProp.FILTER_NEEDS_CLEANING.value not in asked
+        assert not device.supports_property(GreeProp.FILTER_NEEDS_CLEANING)
+    finally:
+        await transport.disconnect()
+
+
+async def test_a_unit_that_reports_mode_0_gets_its_own_mode_values(
+    zero_mode_dehumidifier: FakeGreeDevice,
+) -> None:
+    """Purify goes out as 8 and is reported as 9, Dehumidify is 0 both ways."""
+    device, transport = await bind_with_choice(
+        zero_mode_dehumidifier, DeviceType.DEHUMIDIFIER
+    )
+    values = zero_mode_dehumidifier.values
+    mode = GreeProp.FEATURE_HUMIDITY_CONTROL.value
+
+    try:
+        assert device.dehumidifier_mode is DehumidifierMode.dehumidify
+        assert device.dehumidifier_modes == [
+            DehumidifierMode.dehumidify,
+            DehumidifierMode.purify,
+        ]
+
+        device.set_dehumidifier_mode(DehumidifierMode.purify)
+        await device.push_device_status()
+        assert values[mode] == 8
+        assert device.dehumidifier_mode is DehumidifierMode.purify
+
+        values[mode] = 9
+        await device.fetch_device_status()
+        assert device.dehumidifier_mode is DehumidifierMode.purify
+
+        device.set_dehumidifier_mode(DehumidifierMode.dehumidify)
+        await device.push_device_status()
+        assert values[mode] == 0
+        assert device.dehumidifier_mode is DehumidifierMode.dehumidify
+    finally:
+        await transport.disconnect()
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"), [(DehumidifierMode.dehumidify, 0), (DehumidifierMode.dry, 9)]
+)
+async def test_a_unit_bound_in_purify_shows_its_mode_values_on_the_first_write(
+    zero_mode_dehumidifier: FakeGreeDevice, mode: DehumidifierMode, expected: int
+) -> None:
+    """A unit in Purify that ignores 2 and 5 is one that uses 0 and 8."""
+    values = IgnoresOtherModes(zero_mode_dehumidifier.values)
+    values[GreeProp.FEATURE_HUMIDITY_CONTROL.value] = 9
+    zero_mode_dehumidifier.values = values
+    device, transport = await bind_with_choice(
+        zero_mode_dehumidifier, DeviceType.DEHUMIDIFIER
+    )
+
+    try:
+        assert device.dehumidifier_modes == list(DehumidifierMode)
+
+        device.set_dehumidifier_mode(mode)
+        await device.push_device_status()
+
+        assert values[GreeProp.FEATURE_HUMIDITY_CONTROL.value] == expected
+        assert DehumidifierMode.dry not in device.dehumidifier_modes
+    finally:
+        await transport.disconnect()
+
+
+async def test_a_late_mode_report_does_not_block_the_next_change(
+    zero_mode_dehumidifier: FakeGreeDevice,
+) -> None:
+    """The unit reports a new mode half a second late, seen on U-QCOM4004CV3.76."""
+    values = ReportsModeLate(zero_mode_dehumidifier.values)
+    zero_mode_dehumidifier.values = values
+    device, transport = await bind_with_choice(
+        zero_mode_dehumidifier, DeviceType.DEHUMIDIFIER
+    )
+
+    try:
+        device.set_dehumidifier_mode(DehumidifierMode.purify)
+        await device.push_device_status()
+        assert device.dehumidifier_mode is DehumidifierMode.purify
+
+        device.set_dehumidifier_mode(DehumidifierMode.dehumidify)
+        await device.push_device_status()
+        assert device.dehumidifier_mode is DehumidifierMode.dehumidify
+        assert values[GreeProp.FEATURE_HUMIDITY_CONTROL.value] == 0
+    finally:
+        await transport.disconnect()
+
+
+class ReportsModeLate(dict[str, Any]):
+    """Values of a unit that takes over a new Dmod after half a second."""
+
+    @override
+    def __setitem__(self, key: str, value: Any) -> None:
+        """Store a value, and the mode later."""
+        if key == GreeProp.FEATURE_HUMIDITY_CONTROL.value:
+            asyncio.get_running_loop().call_later(0.5, super().__setitem__, key, value)
+            return
+        super().__setitem__(key, value)
+
+    @override
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        """Store each value through __setitem__."""
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+
+class IgnoresOtherModes(dict[str, Any]):
+    """Values of a unit that ignores a write of Dmod 2 or 5."""
+
+    @override
+    def __setitem__(self, key: str, value: Any) -> None:
+        """Store a value, but not a mode the unit does not know."""
+        if key == GreeProp.FEATURE_HUMIDITY_CONTROL.value and value in (2, 5):
+            return
+        super().__setitem__(key, value)
+
+    @override
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        """Store each value through __setitem__."""
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+
+async def test_a_unit_that_never_reports_mode_0_keeps_every_mode(
+    dehumidifier: FakeGreeDevice,
+) -> None:
+    """The other units keep Dry and the values 2, 5 and 9."""
+    device, transport = await bind(dehumidifier)
+
+    try:
+        assert device.dehumidifier_modes == list(DehumidifierMode)
+    finally:
+        await transport.disconnect()
+
+
+async def test_the_filter_reminder_can_be_reset(
+    zero_mode_dehumidifier: FakeGreeDevice,
+) -> None:
+    """Dfltr is the reminder, and a write of 0 clears it."""
+    device, transport = await bind_with_choice(
+        zero_mode_dehumidifier, DeviceType.DEHUMIDIFIER
+    )
+
+    try:
+        assert device.filter_needs_cleaning is True
+
+        device.reset_filter()
+        await device.push_device_status()
+
+        assert zero_mode_dehumidifier.values[GreeProp.FILTER_NEEDS_CLEANING.value] == 0
+        assert device.filter_needs_cleaning is False
+    finally:
+        await transport.disconnect()
+
+
+async def test_a_dehumidifier_that_ignores_the_filter_column_still_polls() -> None:
+    """A unit that ignores a request with Dfltr has no reminder and keeps polling."""
+    fake = FakeGreeDevice(ignored_props={GreeProp.FILTER_NEEDS_CLEANING.value})
+    fake.values.update(DEHUMIDIFIER_VALUES)
+    await fake.start()
+    device, transport = await bind(fake)
+
+    try:
+        fake.values[GreeProp.SENSOR_WATER_TANK_FULL.value] = 1
+        await device.fetch_device_status()
+
+        assert device.device_type is DeviceType.DEHUMIDIFIER
+        assert not device.supports_property(GreeProp.FILTER_NEEDS_CLEANING)
+        assert device.water_tank_full is True
+    finally:
+        await transport.disconnect()
+        fake.close()

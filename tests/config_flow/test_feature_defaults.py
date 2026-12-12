@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 from custom_components.gree_custom.aiogree.api import POLLED_PROPS, DeviceType, GreeProp
 from custom_components.gree_custom.aiogree.device import GreeDevice
 from custom_components.gree_custom.binary_sensor import SENSOR_TYPES
+from custom_components.gree_custom.button import BUTTON_TYPES
 from custom_components.gree_custom.config_schema import setup_device_options_schema
 from custom_components.gree_custom.const import (
     CONF_DEVICE_OPTIONS,
@@ -39,6 +40,8 @@ from custom_components.gree_custom.const import (
     GATTR_FEAT_ENERGY_SAVING,
     GATTR_FEAT_HUMIDITY,
     GATTR_FEAT_UV_LAMP,
+    GATTR_FILTER_NEEDS_CLEANING,
+    GATTR_RESET_FILTER,
     GATTR_TEMP_UNITS,
     GATTR_WATER_TANK_FULL,
     OPT_IN_FEATURES,
@@ -368,6 +371,9 @@ def test_only_a_dehumidifier_gets_the_dehumidifier_entities() -> None:
 
         sensors = {d.key for d in supported_descriptions(SENSOR_TYPES, unit, {})}
         selects = {d.key for d in supported_descriptions(SELECT_TYPES, unit, {})}
+        buttons = {d.key for d in supported_descriptions(BUTTON_TYPES, unit, {})}
 
+        assert (GATTR_FILTER_NEEDS_CLEANING in sensors) is expected
+        assert (GATTR_RESET_FILTER in buttons) is expected
         assert (GATTR_WATER_TANK_FULL in sensors) is expected
         assert (GATTR_DEHUMIDIFIER_FAN_SPEED in selects) is expected

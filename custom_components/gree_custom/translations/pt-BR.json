@@ -307,6 +307,14 @@
             },
             "water_tank_full": {
                 "name": "Reservatório de água cheio"
+            },
+            "filter_needs_cleaning": {
+                "name": "Filtro precisa de limpeza"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Redefinir filtro"
             }
         },
         "climate": {

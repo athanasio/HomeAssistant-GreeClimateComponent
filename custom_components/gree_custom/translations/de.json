@@ -307,6 +307,14 @@
             },
             "water_tank_full": {
                 "name": "Wassertank voll"
+            },
+            "filter_needs_cleaning": {
+                "name": "Filter muss gereinigt werden"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Filter zurücksetzen"
             }
         },
         "climate": {

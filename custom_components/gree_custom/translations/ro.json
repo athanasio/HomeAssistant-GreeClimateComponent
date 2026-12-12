@@ -307,6 +307,14 @@
             },
             "water_tank_full": {
                 "name": "Rezervor de apă plin"
+            },
+            "filter_needs_cleaning": {
+                "name": "Filtrul trebuie curățat"
+            }
+        },
+        "button": {
+            "reset_filter": {
+                "name": "Resetează filtrul"
             }
         },
         "climate": {

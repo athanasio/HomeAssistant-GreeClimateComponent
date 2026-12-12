@@ -1,5 +1,6 @@
 """Contains the API to interface with the Gree device."""
 
+import asyncio
 from collections.abc import Mapping
 import logging
 import math
@@ -9,6 +10,7 @@ from aiomqtt import MqttError
 from packaging.version import Version
 
 from .api import (
+    DEHUMIDIFIER_ZERO_MODE_VALUES,
     QUIET_ON,
     TARGET_TEMPERATURE_OFFSETS,
     ZONE_CONTROLLER_AC_UNIT_SUFFIX,
@@ -37,6 +39,7 @@ from .api import (
 from .cloud_api import FirmwareInfoResponse, GreeRegion, gree_get_latest_firmware_info
 from .const import (
     DEFAULT_DEVICE_USERID,
+    DEHUMIDIFIER_MODE_DELAY,
     MAX_HUM_COOL_P,
     MAX_HUM_DEHUMIDIFIER_P,
     MAX_HUM_DRY_P,
@@ -146,6 +149,8 @@ class GreeDevice:
 
         self._device_type: DeviceType = DeviceType.AC_UNIT
         self._device_type_choice: DeviceType | None = None
+        # True when a dehumidifier uses DEHUMIDIFIER_ZERO_MODE_VALUES
+        self._uses_zero_mode: bool = False
 
         # The column of each group that the device answers, see
         # _remove_unsupported_props. None until the first bind, or when the
@@ -270,6 +275,13 @@ class GreeDevice:
 
         self._learn_humidity_target(status)
 
+        # 9 is Purify on every dehumidifier, so it does not tell.
+        mode = self._state.raw.get(GreeProp.FEATURE_HUMIDITY_CONTROL)
+        if mode == DEHUMIDIFIER_ZERO_MODE_VALUES[DehumidifierMode.dehumidify]:
+            self._uses_zero_mode = True
+        elif mode in (DehumidifierMode.dehumidify, DehumidifierMode.dry):
+            self._uses_zero_mode = False
+
     def _detect_device_type(self) -> None:
         """Find out what kind of device this is.
 
@@ -327,6 +339,7 @@ class GreeDevice:
             ):
                 self._state.keep(prop)
             await self._probe_prop(GreeProp.SENSOR_PM25_LEVEL)
+            await self._probe_prop(GreeProp.FILTER_NEEDS_CLEANING)
 
         _LOGGER.debug("[%s] Device type: %s", self.unique_id, self._device_type)
 
@@ -562,8 +575,23 @@ class GreeDevice:
                 self._state.hold(sent)
             self._state.clear_pending()
 
+            if (
+                self._device_type is DeviceType.DEHUMIDIFIER
+                and GreeProp.FEATURE_HUMIDITY_CONTROL in sent
+            ):
+                await asyncio.sleep(DEHUMIDIFIER_MODE_DELAY)
+
             await self.fetch_device_status()
             self._log_unconfirmed_values(sent)
+
+            if self._ignored_the_mode(sent):
+                self._uses_zero_mode = True
+                if (
+                    sent[GreeProp.FEATURE_HUMIDITY_CONTROL]
+                    == DehumidifierMode.dehumidify
+                ):
+                    self.set_dehumidifier_mode(DehumidifierMode.dehumidify)
+                    await self.push_device_status()
 
         except GreeConnectionError, GreeProtocolError:
             _LOGGER.exception(
@@ -580,6 +608,22 @@ class GreeDevice:
                 self.transport,
             )
             raise GreeError(f"Error setting device {self._mac_addr} status") from err
+
+    def _ignored_the_mode(self, sent: Mapping[GreeProp, int]) -> bool:
+        """Return True if a dehumidifier stayed in Purify after another mode was sent.
+
+        A unit that was in Purify since the bind has not shown yet which mode
+        values it uses. One that uses DEHUMIDIFIER_ZERO_MODE_VALUES ignores 2
+        and 5.
+        """
+        return (
+            self._device_type is DeviceType.DEHUMIDIFIER
+            and not self._uses_zero_mode
+            and sent.get(GreeProp.FEATURE_HUMIDITY_CONTROL)
+            in (DehumidifierMode.dehumidify, DehumidifierMode.dry)
+            and self._state.raw.get(GreeProp.FEATURE_HUMIDITY_CONTROL)
+            == DehumidifierMode.purify
+        )
 
     def _remove_unsupported_props(self) -> None:
         """Remove unsupported properties from the list to update."""
@@ -1794,14 +1838,38 @@ class GreeDevice:
         """Return the dehumidifier mode, or None for an unknown value."""
         raw_value = self._state.get(GreeProp.FEATURE_HUMIDITY_CONTROL)
 
+        # The 8 is only seen here between the write and the next report.
+        for mode, value in DEHUMIDIFIER_ZERO_MODE_VALUES.items():
+            if raw_value == value:
+                return mode
+
         if raw_value is None or raw_value not in DehumidifierMode:
             return None
 
         return DehumidifierMode(raw_value)
 
+    @property
+    def dehumidifier_modes(self) -> list[DehumidifierMode]:
+        """Return the modes the dehumidifier has, as far as it is known."""
+        if self._uses_zero_mode:
+            return list(DEHUMIDIFIER_ZERO_MODE_VALUES)
+        return list(DehumidifierMode)
+
     def set_dehumidifier_mode(self, mode: DehumidifierMode) -> None:
         """Set the dehumidifier mode."""
-        self._state.set(GreeProp.FEATURE_HUMIDITY_CONTROL, mode.value)
+        value = mode.value
+        if self._uses_zero_mode:
+            value = DEHUMIDIFIER_ZERO_MODE_VALUES.get(mode, value)
+        self._state.set(GreeProp.FEATURE_HUMIDITY_CONTROL, value)
+
+    @property
+    def filter_needs_cleaning(self) -> bool:
+        """Return True while a dehumidifier asks for its filter to be cleaned."""
+        return self._state.get_bool(GreeProp.FILTER_NEEDS_CLEANING)
+
+    def reset_filter(self) -> None:
+        """Clear the filter reminder of a dehumidifier."""
+        self._state.set(GreeProp.FILTER_NEEDS_CLEANING, 0)
 
     @property
     def target_humidity(self) -> int | None:
